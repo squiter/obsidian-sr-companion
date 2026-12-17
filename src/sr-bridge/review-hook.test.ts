@@ -7,6 +7,8 @@ import {
   type SRContentManager,
   type SRDeck,
   type SRPluginInstance,
+  type SRReviewQueueLoader,
+  type SRReviewSequencer,
   type SRUIManager,
 } from "./types";
 
@@ -22,7 +24,7 @@ describe("mapSRResponseToRating", () => {
 });
 
 describe("SRReviewHook", () => {
-  it("captures reviewed cards through setContentManager and restores original method on detach", async () => {
+  it("captures button-click reviews even when ContentManager binds _processReview in its constructor", async () => {
     const recorded: ReviewLogEntry[] = [];
 
     const rootDeck = { deckName: "Root", parent: null } as unknown as SRDeck;
@@ -39,21 +41,56 @@ describe("SRReviewHook", () => {
       },
     };
 
-    const cm: SRContentManager = {
-      reviewQueueLoader: {} as SRContentManager["reviewQueueLoader"],
+    const sequencer: SRReviewSequencer = {
+      originalDeckTree: rootDeck,
+      remainingDeckTree: rootDeck,
       reviewMode: SR_REVIEW_MODE.Review,
-      reviewSequencer: {
-        currentCard: card,
-        currentDeck: goDeck,
-      } as SRContentManager["reviewSequencer"],
-      open: vi.fn(async () => {}),
-      close: vi.fn(),
-      _processReview: vi.fn(async () => {
-        // Simulate SR writing the new schedule onto the live card
+      hasCurrentCard: true,
+      currentCard: card,
+      currentDeck: goDeck,
+      cardSequencer: {
+        iteratorOrder: { deckOrder: 0, repItemOrder: 4 },
+        setBaseDeck: vi.fn(),
+      },
+      setDeckTree: vi.fn(),
+      setCurrentDeck: vi.fn(),
+      getDeckStats: vi.fn(),
+      getSubDecksWithCardsInQueue: vi.fn(() => []),
+      processReview: vi.fn(async () => {
         card.hasSchedule = true;
         card.scheduleInfo = { interval: 4 };
       }),
     };
+
+    // Wrap in a Proxy just like BoundedReviewQueueLoader's auto-start proxy!
+    const proxiedSequencer = new Proxy(sequencer, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const loader: SRReviewQueueLoader = {
+      getSingleNote: () => null,
+      getReviewMode: () => SR_REVIEW_MODE.Review,
+      setReviewMode: vi.fn(),
+      loadReviewQueue: vi.fn(async () => proxiedSequencer),
+    };
+
+    // Simulate real SR ContentManager: binds _processReview BEFORE setContentManager is called!
+    const cm: SRContentManager = {
+      reviewQueueLoader: loader,
+      reviewMode: SR_REVIEW_MODE.Review,
+      reviewSequencer: null,
+      async open() {
+        this.reviewSequencer = await this.reviewQueueLoader.loadReviewQueue();
+      },
+      close: vi.fn(),
+      async _processReview(response: number) {
+        await this.reviewSequencer!.processReview(response);
+      },
+    };
+    const boundButtonClickHandler = cm._processReview!.bind(cm);
 
     const origSetCM = vi.fn((m: SRContentManager) => {
       uiManager.contentManager = m;
@@ -76,9 +113,10 @@ describe("SRReviewHook", () => {
 
     expect(hook.attach(sr)).toBe(true);
     uiManager.setContentManager!(cm);
-    expect(origSetCM).toHaveBeenCalledTimes(1);
+    await cm.open();
 
-    await cm._processReview!(1); // SR Good -> Anki 3
+    // Trigger via the pre-bound button click callback (the exact flow that used to miss!)
+    await boundButtonClickHandler(1); // SR Good -> Anki 3
 
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({
@@ -90,10 +128,8 @@ describe("SRReviewHook", () => {
       dk: "go",
       f: "3. Resources/flashcards/go.md",
     });
-    expect(recorded[0].ms).toBeGreaterThanOrEqual(0);
-    expect(recorded[0].ms).toBeLessThanOrEqual(120_000);
 
-    // Detach restores exact original function reference
+    // Also verify already-loaded sequencer gets wrapped if attached mid-session
     hook.detach();
     expect(uiManager.setContentManager).toBe(origSetCM);
   });

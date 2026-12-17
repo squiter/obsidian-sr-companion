@@ -79,6 +79,7 @@ export interface SRDeckStats {
 export interface SRReviewSequencer {
   readonly originalDeckTree: SRDeck;
   remainingDeckTree: SRDeck;
+  readonly reviewMode?: SRReviewMode;
   readonly hasCurrentCard: boolean;
   readonly currentCard: SRCard | null;
   readonly currentDeck: SRDeck | null;
@@ -91,6 +92,8 @@ export interface SRReviewSequencer {
   };
   setDeckTree(originalDeckTree: SRDeck, remainingDeckTree: SRDeck): void;
   setCurrentDeck(topicPath: SRTopicPath): void;
+  skipCurrentCard?(): void;
+  deleteCurrentCard?(): void;
   getDeckStats(topicPath: SRTopicPath): SRDeckStats;
   getSubDecksWithCardsInQueue(deck: SRDeck): SRDeck[];
   processReview(response: number): Promise<void>;

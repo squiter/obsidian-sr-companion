@@ -7,6 +7,9 @@ import {
   type SRContentManager,
   type SRDeck,
   type SRPluginInstance,
+  type SRReviewQueueLoader,
+  type SRReviewSequencer,
+  type SRTopicPath,
   type SRUIManager,
 } from "./types";
 
@@ -39,13 +42,22 @@ export interface ReviewHookOptions {
 
 /**
  * Reversible runtime hook attached to `sr.uiManager.setContentManager`.
- * Captures every card answer across BOTH native SR reviews and SR Companion sessions,
- * and restores the original SR method unconditionally on `detach()`.
+ *
+ * Why we hook `reviewQueueLoader.loadReviewQueue()` -> `reviewSequencer.processReview()`
+ * instead of `contentManager._processReview`:
+ * - SR's `ContentManager` constructor binds `this._processReview.bind(this)` into
+ *   `CardContainer` BEFORE `uiManager.setContentManager(cm)` is ever called, so patching
+ *   `cm._processReview` misses all mouse/touch button clicks!
+ * - Every flashcard answer in SR — button clicks, mobile taps, keyboard shortcut commands,
+ *   modal view, tab view, Cram mode, Review mode, native SR sessions, and SR Companion
+ *   sessions — funnels through `this.reviewSequencer.processReview(response)`.
+ * - Restores `uiManager.setContentManager` unconditionally on `detach()`.
  */
 export class SRReviewHook {
   private hookedUIManager: SRUIManager | null = null;
   private origSetContentManager: ((cm: SRContentManager) => void) | null = null;
-  private wrappedManagers = new WeakSet<SRContentManager>();
+  private wrappedLoaders = new WeakSet<SRReviewQueueLoader>();
+  private wrappedSequencers = new WeakSet<SRReviewSequencer>();
 
   constructor(private readonly options: ReviewHookOptions) {}
 
@@ -55,10 +67,9 @@ export class SRReviewHook {
       return false;
     }
 
-    // Already attached to this exact UIManager instance
     if (this.hookedUIManager === uiManager) {
       if (uiManager.contentManager) {
-        this.wrapContentManager(uiManager.contentManager);
+        this.hookContentManager(uiManager.contentManager);
       }
       return true;
     }
@@ -72,12 +83,12 @@ export class SRReviewHook {
     uiManager.setContentManager = (contentManager: SRContentManager) => {
       original.call(uiManager, contentManager);
       if (contentManager) {
-        this.wrapContentManager(contentManager);
+        this.hookContentManager(contentManager);
       }
     };
 
     if (uiManager.contentManager) {
-      this.wrapContentManager(uiManager.contentManager);
+      this.hookContentManager(uiManager.contentManager);
     }
 
     return true;
@@ -91,34 +102,65 @@ export class SRReviewHook {
     this.origSetContentManager = null;
   }
 
-  private wrapContentManager(cm: SRContentManager): void {
-    if (this.wrappedManagers.has(cm)) return;
-    if (typeof cm._processReview !== "function") return;
-    this.wrappedManagers.add(cm);
+  private hookContentManager(cm: SRContentManager): void {
+    if (cm.reviewQueueLoader) {
+      this.wrapQueueLoader(cm.reviewQueueLoader, cm);
+    }
+    if (cm.reviewSequencer) {
+      this.wrapSequencer(cm.reviewSequencer, cm);
+    }
+  }
+
+  private wrapQueueLoader(loader: SRReviewQueueLoader, cm: SRContentManager): void {
+    if (this.wrappedLoaders.has(loader)) return;
+    if (typeof loader.loadReviewQueue !== "function") return;
+    this.wrappedLoaders.add(loader);
+
+    const origLoad = loader.loadReviewQueue;
+    loader.loadReviewQueue = async () => {
+      const sequencer = await origLoad.call(loader);
+      if (sequencer) {
+        this.wrapSequencer(sequencer, cm);
+      }
+      return sequencer;
+    };
+  }
+
+  private wrapSequencer(sequencer: SRReviewSequencer, cm: SRContentManager): void {
+    if (this.wrappedSequencers.has(sequencer)) return;
+    if (typeof sequencer.processReview !== "function") return;
+    this.wrappedSequencers.add(sequencer);
 
     let cardShownAt = Date.now();
 
-    if (typeof cm._reviewDeck === "function") {
-      const origReviewDeck = cm._reviewDeck;
-      cm._reviewDeck = async (deck: SRDeck) => {
+    if (typeof sequencer.setCurrentDeck === "function") {
+      const origSetCurrentDeck = sequencer.setCurrentDeck;
+      sequencer.setCurrentDeck = (topicPath: SRTopicPath) => {
         cardShownAt = Date.now();
-        return origReviewDeck.call(cm, deck);
+        return origSetCurrentDeck.call(sequencer, topicPath);
       };
     }
 
-    if (typeof cm._showNextCard === "function") {
-      const origShowNext = cm._showNextCard;
-      cm._showNextCard = async () => {
+    if (typeof sequencer.skipCurrentCard === "function") {
+      const origSkip = sequencer.skipCurrentCard;
+      sequencer.skipCurrentCard = () => {
         cardShownAt = Date.now();
-        return origShowNext.call(cm);
+        return origSkip.call(sequencer);
       };
     }
 
-    const origProcessReview = cm._processReview;
-    cm._processReview = async (response: number) => {
-      const seq = cm.reviewSequencer;
-      const card = seq?.currentCard ?? cm.sessionData?.cardData?.currentCard ?? null;
-      const deck = seq?.currentDeck ?? cm.sessionData?.deckData?.currentDeck ?? null;
+    if (typeof sequencer.deleteCurrentCard === "function") {
+      const origDelete = sequencer.deleteCurrentCard;
+      sequencer.deleteCurrentCard = () => {
+        cardShownAt = Date.now();
+        return origDelete.call(sequencer);
+      };
+    }
+
+    const origProcessReview = sequencer.processReview;
+    sequencer.processReview = async (response: number) => {
+      const card = sequencer.currentCard ?? cm.sessionData?.cardData?.currentCard ?? null;
+      const deck = sequencer.currentDeck ?? cm.sessionData?.deckData?.currentDeck ?? null;
       const rating = mapSRResponseToRating(response);
 
       const shouldLog = this.options.isEnabled() && card !== null && rating !== null;
@@ -130,30 +172,23 @@ export class SRReviewHook {
       const preDeckPath = deck ? getDeckPath(deck) : "";
       const preNotePath =
         card?.question?.note?.filePath ?? cm.sessionData?.currentNote?.filePath ?? "";
-      const preMode = cm.reviewMode ?? SR_REVIEW_MODE.Review;
-      const preCardRef = card;
-      const preScheduleRef = card?.scheduleInfo;
+      const preMode =
+        sequencer.reviewMode ?? cm.reviewMode ?? SR_REVIEW_MODE.Review;
       const now = Date.now();
       const idleCapMs = Math.max(1_000, this.options.getIdleCapMs());
       const elapsedMs = Math.min(Math.max(0, now - cardShownAt), idleCapMs);
 
-      await origProcessReview.call(cm, response);
+      await origProcessReview.call(sequencer, response);
+      // Next card starts timing right after this review completes.
+      cardShownAt = Date.now();
 
-      if (!shouldLog || !preCardRef || rating === null) {
-        return;
-      }
-
-      // Guard against SR's internal reviewButtonDelay debounce ignoring the click:
-      // if SR ignored the click, neither currentCard nor scheduleInfo changed.
-      const cardUnchanged =
-        seq?.currentCard === preCardRef && preCardRef.scheduleInfo === preScheduleRef;
-      if (cardUnchanged && preMode === SR_REVIEW_MODE.Review) {
+      if (!shouldLog || !card || rating === null) {
         return;
       }
 
       const newInterval =
-        typeof preCardRef.scheduleInfo?.interval === "number"
-          ? Math.round(preCardRef.scheduleInfo.interval * 100) / 100
+        typeof card.scheduleInfo?.interval === "number"
+          ? Math.round(card.scheduleInfo.interval * 100) / 100
           : preInterval;
 
       const kind: ReviewKind =
