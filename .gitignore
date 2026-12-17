@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build output (published via GitHub Releases, not committed)
+main.js
+*.map
+
+# Local environment / vault deploy overrides
+.env
+.env.local
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+coverage/
