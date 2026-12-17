@@ -1,0 +1,30 @@
+{
+  "name": "obsidian-sr-companion",
+  "version": "0.1.0",
+  "description": "Senhor SR (SR Companion) — Bounded random review sessions & Obsidian-native study telemetry for Obsidian Spaced Repetition.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "typecheck": "tsc -noEmit -skipLibCheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "deploy:local": "node scripts/deploy-local.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "spaced-repetition",
+    "flashcards"
+  ],
+  "author": "Brunno dos Santos",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "builtin-modules": "^5.0.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}
