@@ -16,7 +16,7 @@ function getPluginManager(app: App): ObsidianPluginManager | null {
     return null;
   }
   // Obsidian's public `App` typings omit the internal `app.plugins` manager.
-  return candidate as ObsidianPluginManager;
+  return candidate;
 }
 
 /**

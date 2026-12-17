@@ -185,9 +185,9 @@ function createAutoStartSequencerView(
         };
       }
 
-      const value = Reflect.get(target, prop, target);
+      const value: unknown = Reflect.get(target, prop, target);
       if (typeof value === "function") {
-        return value.bind(target);
+        return (value as (...args: unknown[]) => unknown).bind(target);
       }
       return value;
     },

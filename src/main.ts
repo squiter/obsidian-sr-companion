@@ -86,7 +86,6 @@ export default class SRCompanionPlugin extends Plugin {
     this.reviewHook?.detach();
     this.reviewHook = null;
     this.removeRibbonIcon();
-    this.app.workspace.detachLeavesOfType(SR_COMPANION_STATS_VIEW);
   }
 
   rebuildReviewLogStore(): void {

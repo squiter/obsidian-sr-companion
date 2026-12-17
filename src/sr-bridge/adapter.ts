@@ -204,22 +204,26 @@ export class SRBridgeAdapter {
     const tabViewManager = uiManager.tabViewManager;
     const dataManager = sr.dataManager;
 
-    const origOpenModal = uiManager.openFlashcardModal;
-    const origOpenTab = tabViewManager.openSRTabView;
-    const origSync = dataManager.sync;
-    const origFocus = uiManager.focusObsidianWindow;
+    const origOpenModal = uiManager.openFlashcardModal.bind(uiManager);
+    const origOpenTab = tabViewManager.openSRTabView.bind(tabViewManager);
+    const origSync = dataManager.sync.bind(dataManager);
+    const origFocus = uiManager.focusObsidianWindow?.bind(uiManager);
+
+    const restoreOpenModal = Object.getOwnPropertyDescriptor(uiManager, "openFlashcardModal");
+    const restoreOpenTab = Object.getOwnPropertyDescriptor(tabViewManager, "openSRTabView");
+    const restoreSync = Object.getOwnPropertyDescriptor(dataManager, "sync");
+    const restoreFocus = Object.getOwnPropertyDescriptor(uiManager, "focusObsidianWindow");
 
     let captured: SRReviewQueueLoader | null = null;
 
     uiManager.openFlashcardModal = (loader: SRReviewQueueLoader) => {
       captured = loader;
     };
-    tabViewManager.openSRTabView = async (loader: SRReviewQueueLoader) => {
+    tabViewManager.openSRTabView = (loader: SRReviewQueueLoader) => {
       captured = loader;
+      return Promise.resolve();
     };
-    dataManager.sync = async () => {
-      // Already synced immediately prior to capture.
-    };
+    dataManager.sync = () => Promise.resolve();
     if (origFocus) {
       uiManager.focusObsidianWindow = () => {};
     }
@@ -229,11 +233,11 @@ export class SRBridgeAdapter {
     } catch {
       return null;
     } finally {
-      uiManager.openFlashcardModal = origOpenModal;
-      tabViewManager.openSRTabView = origOpenTab;
-      dataManager.sync = origSync;
+      restoreOrAssign(uiManager, "openFlashcardModal", restoreOpenModal, origOpenModal);
+      restoreOrAssign(tabViewManager, "openSRTabView", restoreOpenTab, origOpenTab);
+      restoreOrAssign(dataManager, "sync", restoreSync, origSync);
       if (origFocus) {
-        uiManager.focusObsidianWindow = origFocus;
+        restoreOrAssign(uiManager, "focusObsidianWindow", restoreFocus, origFocus);
       }
     }
 
@@ -242,7 +246,7 @@ export class SRBridgeAdapter {
       typeof (captured as Partial<SRInternalReviewQueueLoader>).getPreparedReviewSequencer ===
         "function"
     ) {
-      this.cachedTemplateLoader = captured as SRInternalReviewQueueLoader;
+      this.cachedTemplateLoader = captured;
       return this.cachedTemplateLoader;
     }
 
@@ -256,6 +260,22 @@ export class SRBridgeAdapter {
     return Platform.isMobile
       ? Boolean(srSettings.openViewInNewTabMobile)
       : Boolean(srSettings.openViewInNewTab);
+  }
+}
+
+function restoreOrAssign<T extends object, K extends keyof T>(
+  obj: T,
+  key: K,
+  descriptor: PropertyDescriptor | undefined,
+  fallback: T[K]
+): void {
+  if (descriptor) {
+    Object.defineProperty(obj, key, descriptor);
+  } else {
+    delete obj[key];
+    if (typeof obj[key] !== "function") {
+      obj[key] = fallback;
+    }
   }
 }
 

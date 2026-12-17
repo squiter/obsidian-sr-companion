@@ -65,8 +65,10 @@ describe("SRReviewHook", () => {
     // Wrap in a Proxy just like BoundedReviewQueueLoader's auto-start proxy!
     const proxiedSequencer = new Proxy(sequencer, {
       get(target, prop) {
-        const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function"
+          ? (value as (...args: unknown[]) => unknown).bind(target)
+          : value;
       },
     });
 
@@ -129,8 +131,10 @@ describe("SRReviewHook", () => {
       f: "3. Resources/flashcards/go.md",
     });
 
-    // Also verify already-loaded sequencer gets wrapped if attached mid-session
+    // Detach restores exact original property descriptor on uiManager
     hook.detach();
-    expect(uiManager.setContentManager).toBe(origSetCM);
+    expect(Object.getOwnPropertyDescriptor(uiManager, "setContentManager")?.value).toBe(
+      origSetCM
+    );
   });
 });

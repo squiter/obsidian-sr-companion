@@ -65,11 +65,12 @@ export class SRCompanionSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: "SR Companion" });
-    containerEl.createEl("p", {
-      cls: "setting-item-description sr-companion-subtitle",
-      text: "👴 Bounded random sessions for Spaced Repetition — respecting your memory and your attention span.",
-    });
+    new Setting(containerEl)
+      .setName("Review sessions")
+      .setDesc(
+        "👴 Bounded random sessions for Spaced Repetition — respecting your memory and your attention span."
+      )
+      .setHeading();
 
     this.renderDependencyBanner(containerEl);
 
@@ -176,7 +177,9 @@ export class SRCompanionSettingTab extends PluginSettingTab {
           })
       );
 
-    containerEl.createEl("h3", { text: "Statistics & review log" });
+    new Setting(containerEl)
+      .setName("Statistics & review log")
+      .setHeading();
 
     new Setting(containerEl)
       .setName("Record review history")
@@ -226,10 +229,11 @@ export class SRCompanionSettingTab extends PluginSettingTab {
           })
       );
 
+    const defaultLogPath = `${this.app.vault.configDir}/plugins/${this.plugin.manifest.id}/review-logs`;
     new Setting(containerEl)
       .setName("Custom review log folder (optional)")
       .setDesc(
-        "Leave empty to store logs privately inside plugin storage (.obsidian/plugins/sr-companion/review-logs) with zero vault clutter."
+        `Leave empty to store logs privately inside plugin storage (${defaultLogPath}) with zero vault clutter.`
       )
       .addText((text) =>
         text

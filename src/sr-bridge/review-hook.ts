@@ -55,7 +55,8 @@ export interface ReviewHookOptions {
  */
 export class SRReviewHook {
   private hookedUIManager: SRUIManager | null = null;
-  private origSetContentManager: ((cm: SRContentManager) => void) | null = null;
+  private origSetContentManagerDesc: PropertyDescriptor | undefined;
+  private origSetContentManagerBound: ((cm: SRContentManager) => void) | null = null;
   private wrappedLoaders = new WeakSet<SRReviewQueueLoader>();
   private wrappedSequencers = new WeakSet<SRReviewSequencer>();
 
@@ -76,12 +77,16 @@ export class SRReviewHook {
 
     this.detach();
 
-    const original = uiManager.setContentManager;
+    const originalBound = uiManager.setContentManager.bind(uiManager);
     this.hookedUIManager = uiManager;
-    this.origSetContentManager = original;
+    this.origSetContentManagerDesc = Object.getOwnPropertyDescriptor(
+      uiManager,
+      "setContentManager"
+    );
+    this.origSetContentManagerBound = originalBound;
 
     uiManager.setContentManager = (contentManager: SRContentManager) => {
-      original.call(uiManager, contentManager);
+      originalBound(contentManager);
       if (contentManager) {
         this.hookContentManager(contentManager);
       }
@@ -95,11 +100,26 @@ export class SRReviewHook {
   }
 
   detach(): void {
-    if (this.hookedUIManager && this.origSetContentManager) {
-      this.hookedUIManager.setContentManager = this.origSetContentManager;
+    if (this.hookedUIManager) {
+      if (this.origSetContentManagerDesc) {
+        Object.defineProperty(
+          this.hookedUIManager,
+          "setContentManager",
+          this.origSetContentManagerDesc
+        );
+      } else {
+        delete this.hookedUIManager.setContentManager;
+        if (
+          typeof this.hookedUIManager.setContentManager !== "function" &&
+          this.origSetContentManagerBound
+        ) {
+          this.hookedUIManager.setContentManager = this.origSetContentManagerBound;
+        }
+      }
     }
     this.hookedUIManager = null;
-    this.origSetContentManager = null;
+    this.origSetContentManagerDesc = undefined;
+    this.origSetContentManagerBound = null;
   }
 
   private hookContentManager(cm: SRContentManager): void {
@@ -116,9 +136,9 @@ export class SRReviewHook {
     if (typeof loader.loadReviewQueue !== "function") return;
     this.wrappedLoaders.add(loader);
 
-    const origLoad = loader.loadReviewQueue;
+    const origLoad = loader.loadReviewQueue.bind(loader);
     loader.loadReviewQueue = async () => {
-      const sequencer = await origLoad.call(loader);
+      const sequencer = await origLoad();
       if (sequencer) {
         this.wrapSequencer(sequencer, cm);
       }
@@ -134,30 +154,30 @@ export class SRReviewHook {
     let cardShownAt = Date.now();
 
     if (typeof sequencer.setCurrentDeck === "function") {
-      const origSetCurrentDeck = sequencer.setCurrentDeck;
+      const origSetCurrentDeck = sequencer.setCurrentDeck.bind(sequencer);
       sequencer.setCurrentDeck = (topicPath: SRTopicPath) => {
         cardShownAt = Date.now();
-        return origSetCurrentDeck.call(sequencer, topicPath);
+        return origSetCurrentDeck(topicPath);
       };
     }
 
     if (typeof sequencer.skipCurrentCard === "function") {
-      const origSkip = sequencer.skipCurrentCard;
+      const origSkip = sequencer.skipCurrentCard.bind(sequencer);
       sequencer.skipCurrentCard = () => {
         cardShownAt = Date.now();
-        return origSkip.call(sequencer);
+        return origSkip();
       };
     }
 
     if (typeof sequencer.deleteCurrentCard === "function") {
-      const origDelete = sequencer.deleteCurrentCard;
+      const origDelete = sequencer.deleteCurrentCard.bind(sequencer);
       sequencer.deleteCurrentCard = () => {
         cardShownAt = Date.now();
-        return origDelete.call(sequencer);
+        return origDelete();
       };
     }
 
-    const origProcessReview = sequencer.processReview;
+    const origProcessReview = sequencer.processReview.bind(sequencer);
     sequencer.processReview = async (response: number) => {
       const card = sequencer.currentCard ?? cm.sessionData?.cardData?.currentCard ?? null;
       const deck = sequencer.currentDeck ?? cm.sessionData?.deckData?.currentDeck ?? null;
@@ -178,7 +198,7 @@ export class SRReviewHook {
       const idleCapMs = Math.max(1_000, this.options.getIdleCapMs());
       const elapsedMs = Math.min(Math.max(0, now - cardShownAt), idleCapMs);
 
-      await origProcessReview.call(sequencer, response);
+      await origProcessReview(response);
       // Next card starts timing right after this review completes.
       cardShownAt = Date.now();
 

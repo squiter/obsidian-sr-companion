@@ -25,7 +25,7 @@ function randomShortToken(): string {
  * Obsidian's non-synced per-vault localStorage so each device appends to its own log files.
  */
 export function getOrCreateDeviceId(app: App): string {
-  const existing = app.loadLocalStorage(DEVICE_ID_STORAGE_KEY);
+  const existing: unknown = app.loadLocalStorage(DEVICE_ID_STORAGE_KEY);
   if (typeof existing === "string" && DEVICE_ID_REGEX.test(existing)) {
     return existing;
   }

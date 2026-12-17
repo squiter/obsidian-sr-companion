@@ -2,8 +2,8 @@
   "id": "sr-companion",
   "name": "SR Companion",
   "version": "0.1.0",
-  "minAppVersion": "1.5.0",
-  "description": "Bounded random N-card review sessions and Obsidian-native study telemetry for Obsidian Spaced Repetition.",
+  "minAppVersion": "1.8.7",
+  "description": "Bounded random N-card review sessions and conflict-free study statistics for Spaced Repetition.",
   "author": "Brunno dos Santos",
   "authorUrl": "https://github.com/squiter",
   "isDesktopOnly": false

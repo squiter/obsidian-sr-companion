@@ -39,22 +39,22 @@ class FakeSRDeck implements SRDeck {
 
   getTopicPath(): SRTopicPath {
     const parts: string[] = [];
-    let cur: FakeSRDeck | null = this;
-    while (cur && cur.parent) {
-      parts.push(cur.deckName);
-      cur = cur.parent;
-    }
-    return new FakeTopicPath(parts.reverse());
+    const walk = (node: FakeSRDeck | null) => {
+      if (!node || !node.parent) return;
+      walk(node.parent);
+      parts.push(node.deckName);
+    };
+    walk(this);
+    return new FakeTopicPath(parts);
   }
 
   getDeck(topicPath: SRTopicPath): SRDeck | null {
-    let cur: FakeSRDeck = this;
-    for (const seg of topicPath.path) {
-      const next = cur.subdecks.find((d) => d.deckName === seg);
-      if (!next) return null;
-      cur = next;
-    }
-    return cur;
+    const find = (node: FakeSRDeck, idx: number): SRDeck | null => {
+      if (idx >= topicPath.path.length) return node;
+      const next = node.subdecks.find((d) => d.deckName === topicPath.path[idx]);
+      return next ? find(next, idx + 1) : null;
+    };
+    return find(this, 0);
   }
 
   getDistinctRepItemCount(listType: number, includeSubdecks: boolean): number {
