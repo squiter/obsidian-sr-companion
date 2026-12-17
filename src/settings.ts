@@ -15,6 +15,10 @@ export interface SRCompanionSettings {
   autoStartSession: boolean;
   respectOpenInNewTab: boolean;
   showRibbonIcon: boolean;
+  enableTelemetry: boolean;
+  customReviewLogFolder: string;
+  idleCapSeconds: number;
+  masteredIntervalDays: number;
 }
 
 export const DEFAULT_SETTINGS: SRCompanionSettings = {
@@ -25,6 +29,10 @@ export const DEFAULT_SETTINGS: SRCompanionSettings = {
   autoStartSession: true,
   respectOpenInNewTab: true,
   showRibbonIcon: true,
+  enableTelemetry: true,
+  customReviewLogFolder: "",
+  idleCapSeconds: 120,
+  masteredIntervalDays: 21,
 };
 
 export const SAMPLING_POLICY_LABELS: Record<SamplingPolicy, string> = {
@@ -166,6 +174,81 @@ export class SRCompanionSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             this.plugin.refreshRibbonIcon();
           })
+      );
+
+    containerEl.createEl("h3", { text: "Statistics & review log" });
+
+    new Setting(containerEl)
+      .setName("Record review history")
+      .setDesc(
+        "Log every Spaced Repetition review (native and companion) into conflict-free per-device JSONL files to power the Statistics dashboard."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableTelemetry)
+          .onChange(async (value) => {
+            this.plugin.settings.enableTelemetry = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Per-card idle timer cap (seconds)")
+      .setDesc(
+        "Maximum time credited to a single card so stepping away does not inflate study time (default 120s)."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("120")
+          .setValue(String(this.plugin.settings.idleCapSeconds))
+          .onChange(async (value) => {
+            const parsed = Number(value);
+            if (!Number.isFinite(parsed) || parsed < 10) return;
+            this.plugin.settings.idleCapSeconds = Math.min(3600, Math.floor(parsed));
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Mastered interval threshold (days)")
+      .setDesc(
+        "Cards with an interval at or above this many days count as mastered in the Statistics dashboard (default 21)."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("21")
+          .setValue(String(this.plugin.settings.masteredIntervalDays))
+          .onChange(async (value) => {
+            const parsed = Number(value);
+            if (!Number.isFinite(parsed) || parsed < 1) return;
+            this.plugin.settings.masteredIntervalDays = Math.min(3650, Math.floor(parsed));
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Custom review log folder (optional)")
+      .setDesc(
+        "Leave empty to store logs privately inside plugin storage (.obsidian/plugins/sr-companion/review-logs) with zero vault clutter."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("Leave empty for hidden plugin storage")
+          .setValue(this.plugin.settings.customReviewLogFolder)
+          .onChange(async (value) => {
+            this.plugin.settings.customReviewLogFolder = value.trim();
+            await this.plugin.saveSettings();
+            this.plugin.rebuildReviewLogStore();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Statistics dashboard")
+      .setDesc("Open your review activity, retention, streak, and deck mastery dashboard.")
+      .addButton((btn) =>
+        btn.setButtonText("Open statistics").onClick(() => {
+          void this.plugin.openStatisticsView();
+        })
       );
   }
 

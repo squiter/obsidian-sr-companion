@@ -1,0 +1,259 @@
+import { getDeckPath } from "../session/sampler";
+import type { Rating, ReviewKind, ReviewLogEntry } from "../telemetry/review-log-store";
+import type { LiveDeckSnapshot } from "../telemetry/stats";
+import {
+  SR_REVIEW_MODE,
+  type SRCard,
+  type SRContentManager,
+  type SRDeck,
+  type SRPluginInstance,
+  type SRUIManager,
+} from "./types";
+
+/**
+ * Maps SR's ReviewResponse enum (`0=Easy, 1=Good, 2=Hard, 3=Again, 4=Reset`)
+ * into Anki-normalized ratings (`1=Again, 2=Hard, 3=Good, 4=Easy, 0=Reset`).
+ */
+export function mapSRResponseToRating(srResponse: number): Rating | null {
+  switch (srResponse) {
+    case 0:
+      return 4; // Easy
+    case 1:
+      return 3; // Good
+    case 2:
+      return 2; // Hard
+    case 3:
+      return 1; // Again
+    case 4:
+      return 0; // Reset
+    default:
+      return null;
+  }
+}
+
+export interface ReviewHookOptions {
+  isEnabled: () => boolean;
+  getIdleCapMs: () => number;
+  onEntry: (entry: ReviewLogEntry) => Promise<void> | void;
+}
+
+/**
+ * Reversible runtime hook attached to `sr.uiManager.setContentManager`.
+ * Captures every card answer across BOTH native SR reviews and SR Companion sessions,
+ * and restores the original SR method unconditionally on `detach()`.
+ */
+export class SRReviewHook {
+  private hookedUIManager: SRUIManager | null = null;
+  private origSetContentManager: ((cm: SRContentManager) => void) | null = null;
+  private wrappedManagers = new WeakSet<SRContentManager>();
+
+  constructor(private readonly options: ReviewHookOptions) {}
+
+  attach(sr: SRPluginInstance): boolean {
+    const uiManager = sr.uiManager;
+    if (!uiManager || typeof uiManager.setContentManager !== "function") {
+      return false;
+    }
+
+    // Already attached to this exact UIManager instance
+    if (this.hookedUIManager === uiManager) {
+      if (uiManager.contentManager) {
+        this.wrapContentManager(uiManager.contentManager);
+      }
+      return true;
+    }
+
+    this.detach();
+
+    const original = uiManager.setContentManager;
+    this.hookedUIManager = uiManager;
+    this.origSetContentManager = original;
+
+    uiManager.setContentManager = (contentManager: SRContentManager) => {
+      original.call(uiManager, contentManager);
+      if (contentManager) {
+        this.wrapContentManager(contentManager);
+      }
+    };
+
+    if (uiManager.contentManager) {
+      this.wrapContentManager(uiManager.contentManager);
+    }
+
+    return true;
+  }
+
+  detach(): void {
+    if (this.hookedUIManager && this.origSetContentManager) {
+      this.hookedUIManager.setContentManager = this.origSetContentManager;
+    }
+    this.hookedUIManager = null;
+    this.origSetContentManager = null;
+  }
+
+  private wrapContentManager(cm: SRContentManager): void {
+    if (this.wrappedManagers.has(cm)) return;
+    if (typeof cm._processReview !== "function") return;
+    this.wrappedManagers.add(cm);
+
+    let cardShownAt = Date.now();
+
+    if (typeof cm._reviewDeck === "function") {
+      const origReviewDeck = cm._reviewDeck;
+      cm._reviewDeck = async (deck: SRDeck) => {
+        cardShownAt = Date.now();
+        return origReviewDeck.call(cm, deck);
+      };
+    }
+
+    if (typeof cm._showNextCard === "function") {
+      const origShowNext = cm._showNextCard;
+      cm._showNextCard = async () => {
+        cardShownAt = Date.now();
+        return origShowNext.call(cm);
+      };
+    }
+
+    const origProcessReview = cm._processReview;
+    cm._processReview = async (response: number) => {
+      const seq = cm.reviewSequencer;
+      const card = seq?.currentCard ?? cm.sessionData?.cardData?.currentCard ?? null;
+      const deck = seq?.currentDeck ?? cm.sessionData?.deckData?.currentDeck ?? null;
+      const rating = mapSRResponseToRating(response);
+
+      const shouldLog = this.options.isEnabled() && card !== null && rating !== null;
+      const preWasNew = shouldLog ? !card.hasSchedule : false;
+      const preInterval =
+        shouldLog && typeof card.scheduleInfo?.interval === "number"
+          ? card.scheduleInfo.interval
+          : 0;
+      const preDeckPath = deck ? getDeckPath(deck) : "";
+      const preNotePath =
+        card?.question?.note?.filePath ?? cm.sessionData?.currentNote?.filePath ?? "";
+      const preMode = cm.reviewMode ?? SR_REVIEW_MODE.Review;
+      const preCardRef = card;
+      const preScheduleRef = card?.scheduleInfo;
+      const now = Date.now();
+      const idleCapMs = Math.max(1_000, this.options.getIdleCapMs());
+      const elapsedMs = Math.min(Math.max(0, now - cardShownAt), idleCapMs);
+
+      await origProcessReview.call(cm, response);
+
+      if (!shouldLog || !preCardRef || rating === null) {
+        return;
+      }
+
+      // Guard against SR's internal reviewButtonDelay debounce ignoring the click:
+      // if SR ignored the click, neither currentCard nor scheduleInfo changed.
+      const cardUnchanged =
+        seq?.currentCard === preCardRef && preCardRef.scheduleInfo === preScheduleRef;
+      if (cardUnchanged && preMode === SR_REVIEW_MODE.Review) {
+        return;
+      }
+
+      const newInterval =
+        typeof preCardRef.scheduleInfo?.interval === "number"
+          ? Math.round(preCardRef.scheduleInfo.interval * 100) / 100
+          : preInterval;
+
+      const kind: ReviewKind =
+        rating === 0 ? 4 : preMode === SR_REVIEW_MODE.Cram ? 3 : 1;
+
+      const entry: ReviewLogEntry = {
+        t: now,
+        r: rating,
+        k: kind,
+        ivl: newInterval,
+        li: Math.round(preInterval * 100) / 100,
+        ms: elapsedMs,
+        dk: preDeckPath,
+        f: preNotePath,
+      };
+      if (preWasNew) {
+        entry.n = 1;
+      }
+
+      try {
+        await this.options.onEntry(entry);
+      } catch (err) {
+        console.error("[SR Companion] Failed to record review telemetry:", err);
+      }
+    };
+  }
+}
+
+/**
+ * Scans SR's live `reviewableDeckTree` and `remainingDeckTree` to produce per-deck
+ * counts (`due`, `fresh`, `seen`, `mastered`, `total`) deduplicated per deck subtree.
+ */
+export function scanLiveDeckSnapshots(
+  sr: SRPluginInstance | null,
+  masteredIntervalDays: number
+): LiveDeckSnapshot[] {
+  if (!sr || !sr.isDataManagerLoaded() || !sr.dataManager.osrCore) {
+    return [];
+  }
+
+  const fullTree = sr.dataManager.osrCore.reviewableDeckTree;
+  const remainingTree = sr.dataManager.osrCore.remainingDeckTree;
+  if (!fullTree) return [];
+
+  const snapshots: LiveDeckSnapshot[] = [];
+
+  function collectDistinctCards(deck: SRDeck): Set<SRCard> {
+    const out = new Set<SRCard>();
+    const walk = (node: SRDeck) => {
+      for (const c of node.dueRepItems) out.add(c);
+      for (const c of node.newRepItems) out.add(c);
+      for (const sub of node.subdecks) walk(sub);
+    };
+    walk(deck);
+    return out;
+  }
+
+  function walkFull(node: SRDeck, parentPath: string): void {
+    const currentPath =
+      node.parent === null
+        ? ""
+        : parentPath
+          ? `${parentPath}/${node.deckName}`
+          : node.deckName;
+
+    if (currentPath) {
+      const distinct = collectDistinctCards(node);
+      if (distinct.size > 0) {
+        let seen = 0;
+        let mastered = 0;
+        for (const card of distinct) {
+          if (card.hasSchedule) {
+            seen++;
+            const interval = card.scheduleInfo?.interval;
+            if (typeof interval === "number" && interval >= masteredIntervalDays) {
+              mastered++;
+            }
+          }
+        }
+
+        const remNode = remainingTree ? remainingTree.getDeck(node.getTopicPath()) : null;
+        const due = remNode ? remNode.getDistinctRepItemCount(1, true) : 0;
+        const fresh = remNode ? remNode.getDistinctRepItemCount(0, true) : 0;
+
+        snapshots.push({
+          deckPath: currentPath,
+          due,
+          fresh,
+          seen,
+          mastered,
+          total: distinct.size,
+        });
+      }
+    }
+
+    for (const sub of node.subdecks) {
+      walkFull(sub, currentPath);
+    }
+  }
+
+  walkFull(fullTree, "");
+  return snapshots;
+}

@@ -10,8 +10,8 @@
 
 This plugin keeps `obsidian-spaced-repetition` as the single source of truth for parsing, scheduling (`<!--SR:...-->` / FSRS / SM-2), and rendering cards, while adding two focused capabilities:
 
-1. **Milestone 1 — Bounded Random Sessions ("Start N-card random session")**
-2. **Milestone 2 — Obsidian-Native Review Telemetry (Daily frontmatter notes ready for Obsidian Bases)**
+1. **Milestone 1 — Bounded Random Sessions ("Start N-card random session")** *(shipped)*
+2. **Milestone 2 — Conflict-Free Review Log & Native Statistics Dashboard** *(in progress)*
 3. **Milestone 3 — Open-Source Polish & Community Plugin Release**
 
 ---
@@ -77,73 +77,29 @@ Inspected `.obsidian/plugins/obsidian-spaced-repetition/main.js` (`v1.15.4`):
 
 ---
 
-## Milestone 2: Obsidian-Native Review Telemetry (Bases-Ready)
+## Milestone 2: Conflict-Free Review Log & Native Statistics Dashboard
 
 ### Goal
-Capture the high-signal metrics shown in Flashcard Studio's statistics screen — **without building a bespoke dashboard UI** — by writing clean, Obsidian-native Markdown notes with YAML frontmatter so the user can view, filter, group, and chart them with **Obsidian Bases** (or Dataview).
+Capture every `obsidian-spaced-repetition` review cleanly (both bounded companion sessions and SR's native reviews) into a conflict-free, hidden append-only event log, and render a crisp, zero-dependency Obsidian **Statistics** tab using native HTML + inline SVG.
 
-### Target metrics (derived from reference stats screenshot)
+### Architecture
 
-| Metric | Source | How it's computed |
-|---|---|---|
-| **Reviews today** | Review hook | Total card answers recorded on `YYYY-MM-DD` |
-| **New cards today** | Review hook | Answers where `!card.hasSchedule` before answering |
-| **Study time (seconds / minutes)** | Review hook | Sum of per-card answer duration (capped per card, e.g. max 120s idle cap so walking away doesn't inflate study time) |
-| **Retention %** | Review hook | `(hard + good + easy) / (again + hard + good + easy)` (excluding `Reset` and `Skip`) — computable per day, 30-day rolling, and all-time |
-| **Answer breakdown** | Review hook | Counts of `again`, `hard`, `good`, `easy` |
-| **Day streak & longest streak / days studied** | Derived from daily notes | Consecutive `YYYY-MM-DD` notes with `reviews > 0` |
-| **Deck progress snapshot** (`mastered`, `seen`, `not_started`, `total`) | SR `fullDeckTree` scan at session end | `mastered` = interval ≥ 21 days (configurable threshold), `seen` = `hasSchedule`, `not_started` = `!hasSchedule` |
-| **Per-deck breakdown** | Review hook + snapshot | Optional deck counts / per-deck snapshot (TBD in design step before M2 coding) |
-
-### Storage format (initial proposal — refine before M2 implementation)
-
-Support **two storage modes** in settings (both using `app.fileManager.processFrontMatter` so existing user content and unrelated properties are never clobbered):
-
-1. **Existing Daily Notes mode (great if the user already keeps Daily Notes):**
-   - Resolves today's daily note using Obsidian's core **Daily Notes** plugin config (or Periodic Notes / user-configured folder + date format, e.g. `Journaling/Daily/YYYY-MM-DD.md`).
-   - Merges **prefixed** properties (e.g. `sr_reviews`, `sr_new_cards`, `sr_retention_pct`, `sr_study_seconds`, `sr_mastered_cards`, …) into that daily note's YAML frontmatter so they never collide with the user's existing daily-note properties (`date`, `tags`, `mood`, `type`, etc.).
-   - If today's daily note does not exist yet: optionally create it from the user's Daily Note template (or wait/create minimal note, configurable).
-   - Works naturally with Obsidian **Bases** by filtering `file.inFolder("Journaling/Daily")` and `sr_reviews > 0`.
-2. **Dedicated stats folder mode:**
-   - One standalone note per study day (`YYYY-MM-DD.md`) in a configured folder (e.g. `Flashcard Stats/`), for users who don't use Daily Notes or want study telemetry kept separate from journaling.
-
-Using a consistent `sr_` prefix (configurable, default `sr_`) makes both modes share the exact same `.base` queries and formulas:
-
-```yaml
----
-sr_reviews: 14
-sr_new_cards: 3
-sr_again: 2
-sr_hard: 2
-sr_good: 8
-sr_easy: 2
-sr_retention_pct: 85.7
-sr_study_seconds: 184
-sr_sessions: 2
-sr_decks_studied:
-  - flashcards/go
-  - flashcards/decade/rego-policies
-sr_total_cards: 70
-sr_seen_cards: 60
-sr_mastered_cards: 24
-sr_mastered_pct: 34.3
----
-```
-
-Optionally, a starter `.base` file (`Flashcard Stats.base`) can be generated once on demand (via a command *"Generate Obsidian Base view"*) with pre-built views:
-- **Daily Log** (table: date, `sr_reviews`, `sr_new_cards`, `sr_retention_pct`, study time, `sr_mastered_pct`)
-- **Last 30 Days** (filtered + summary formulas for total reviews, avg retention, total study time)
-- **Mastery Trend** (progress over time)
-
-### Open design questions to settle when starting M2
-1. **Default storage mode:** Daily Notes integration vs. dedicated folder — and how to resolve today's Daily Note when the core Daily Notes plugin vs. Periodic Notes is used (plus behavior if today's note doesn't exist yet).
-2. **Property naming:** Flat prefixed keys (`sr_reviews`, `sr_retention_pct`, … — best for Obsidian Bases formulas/columns) vs. nested object (`sr: { reviews: 14 }` — cleaner YAML, harder to query in Bases). *Leaning strongly toward flat `sr_*` keys for Bases compatibility.*
-3. **Should telemetry track ONLY companion sessions, or ALL `obsidian-spaced-repetition` reviews?**
-   - *Recommendation:* Hook SR's `processReview` (via clean, reversible runtime wrapping with unload restoration) so **every** SR review is captured — whether started via our 10-card command or SR's own ribbon button.
-4. **Per-deck stats granularity:**
-   - Option A: Daily frontmatter + optional Markdown summary table of per-deck counts.
-   - Option B: Also maintain a `Decks/` folder with one note per deck (`flashcards-go.md`) updated on sync so Obsidian Bases can render a per-deck progress table (`mastered / seen / total / %`) directly!
-5. **Idle timer cap:** Default 60s or 120s per card? (Prevents inflated study time when leaving a card open.)
+1. **Storage (`src/telemetry/review-log-store.ts`, `src/telemetry/device-id.ts`):**
+   - Inspired by Flashcard Studio's per-device monthly append-only log design.
+   - Default directory: `.obsidian/plugins/sr-companion/review-logs/` (hidden from Obsidian's File Explorer, Quick Switcher, Search, and Graph — zero vault clutter; optional custom vault folder override in Settings).
+   - File naming: `<YYYY-MM> <device-id>.jsonl` (e.g. `2026-12 mac-a4f1.jsonl`). Each device stores its random `device-id` in per-vault `localStorage` and only appends to its own files → **zero multi-device sync conflicts**.
+   - Schema per line (Anki-normalized rating `1=Again, 2=Hard, 3=Good, 4=Easy`, `0=Reset`):
+     `{"t":1766000000000,"r":3,"k":1,"n":1,"ivl":4,"li":0,"ms":8400,"dk":"flashcards/go","f":"path/to/note.md"}`
+2. **Universal Review Hook (`src/sr-bridge/review-hook.ts`):**
+   - Reversible runtime wrapper on `sr.uiManager.setContentManager(contentManager)` (restored unconditionally in `onunload()`).
+   - Measures per-card study time (capped at configurable `idleCapSeconds`, default `120s`), captures pre-answer state (`wasNew`, `prevInterval`, deck & note path), awaits SR's `_processReview`, reads `newInterval`, and appends one event line.
+3. **Pure Stats Engine (`src/telemetry/stats.ts` + unit tests):**
+   - KPI summary: reviews today (+ new today), 30-day retention %, current & longest day streak, study time.
+   - Daily review bar series (`7d` / `30d` / `90d` / `all`), 16-week activity heatmap, answer rating breakdown, and per-deck mastery + 30-day retention table (combining SR's live `reviewableDeckTree` with log history).
+4. **Native Statistics Tab (`src/ui/statistics-view.ts`):**
+   - Standard Obsidian `ItemView` opened via `SR Companion: Open statistics`.
+   - Zero third-party chart libraries; pure HTML + SVG styled with Obsidian's CSS variables so it works cleanly in Default, Primary, light, dark, desktop, and mobile.
+   - Deck filter + time range switcher + 1-click "Study" button on every deck row.
 
 ---
 

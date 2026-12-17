@@ -8,17 +8,42 @@ import {
 } from "./settings";
 import { SRBridgeAdapter } from "./sr-bridge/adapter";
 import { checkSRDependency } from "./sr-bridge/dependency-check";
+import { SRReviewHook } from "./sr-bridge/review-hook";
+import { getOrCreateDeviceId } from "./telemetry/device-id";
+import { ObsidianDataAdapterLogBackend } from "./telemetry/obsidian-log-adapter";
+import { ReviewLogStore } from "./telemetry/review-log-store";
 import { CustomSessionModal } from "./ui/custom-session-modal";
 import { showSRDependencyNotice } from "./ui/dependency-notice";
+import {
+  SR_COMPANION_STATS_VIEW,
+  SRStatisticsView,
+} from "./ui/statistics-view";
 
 export default class SRCompanionPlugin extends Plugin {
   settings: SRCompanionSettings = { ...DEFAULT_SETTINGS };
   bridge!: SRBridgeAdapter;
+  reviewLog!: ReviewLogStore;
+  private reviewHook: SRReviewHook | null = null;
   private ribbonIconEl: HTMLElement | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
     this.bridge = new SRBridgeAdapter(this.app);
+    this.rebuildReviewLogStore();
+
+    this.reviewHook = new SRReviewHook({
+      isEnabled: () => this.settings.enableTelemetry,
+      getIdleCapMs: () => this.settings.idleCapSeconds * 1000,
+      onEntry: async (entry) => {
+        await this.reviewLog.append(entry);
+        this.refreshOpenStatisticsViews();
+      },
+    });
+
+    this.registerView(
+      SR_COMPANION_STATS_VIEW,
+      (leaf) => new SRStatisticsView(leaf, this)
+    );
 
     this.addCommand({
       id: "start-random-session",
@@ -36,19 +61,43 @@ export default class SRCompanionPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "open-statistics",
+      name: "Open statistics",
+      callback: () => {
+        void this.openStatisticsView();
+      },
+    });
+
     this.addSettingTab(new SRCompanionSettingTab(this.app, this));
     this.refreshRibbonIcon();
 
     this.app.workspace.onLayoutReady(() => {
       const status = checkSRDependency(this.app);
-      if (status.state === "not-installed" || status.state === "disabled") {
+      if (status.state === "ready") {
+        this.reviewHook?.attach(status.plugin);
+      } else if (status.state === "not-installed" || status.state === "disabled") {
         showSRDependencyNotice(this.app, status);
       }
     });
   }
 
   onunload(): void {
+    this.reviewHook?.detach();
+    this.reviewHook = null;
     this.removeRibbonIcon();
+    this.app.workspace.detachLeavesOfType(SR_COMPANION_STATS_VIEW);
+  }
+
+  rebuildReviewLogStore(): void {
+    const adapter = new ObsidianDataAdapterLogBackend(this.app.vault);
+    const deviceId = getOrCreateDeviceId(this.app);
+    const customFolder = this.settings.customReviewLogFolder.trim().replace(/^\/+|\/+$/g, "");
+    const folder =
+      customFolder.length > 0
+        ? customFolder
+        : `${this.app.vault.configDir}/plugins/${this.manifest.id}/review-logs`;
+    this.reviewLog = new ReviewLogStore(adapter, folder, deviceId);
   }
 
   refreshRibbonIcon(): void {
@@ -78,6 +127,22 @@ export default class SRCompanionPlugin extends Plugin {
     this.refreshRibbonIcon();
   }
 
+  async openStatisticsView(): Promise<void> {
+    this.ensureReviewHookAttached();
+    const { workspace } = this.app;
+    const existing = workspace.getLeavesOfType(SR_COMPANION_STATS_VIEW);
+    let leaf = existing[0] ?? null;
+
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: SR_COMPANION_STATS_VIEW, active: true });
+    } else if (leaf.view instanceof SRStatisticsView) {
+      await leaf.view.refresh(false);
+    }
+
+    await workspace.revealLeaf(leaf);
+  }
+
   async openCustomSessionPrompt(): Promise<void> {
     const status = checkSRDependency(this.app);
     if (status.state !== "ready") {
@@ -85,6 +150,7 @@ export default class SRCompanionPlugin extends Plugin {
       return;
     }
 
+    this.reviewHook?.attach(status.plugin);
     const availableDecks = await this.bridge.listAvailableDecks();
 
     new CustomSessionModal(
@@ -125,6 +191,8 @@ export default class SRCompanionPlugin extends Plugin {
       return;
     }
 
+    this.reviewHook?.attach(status.plugin);
+
     const limit = sanitizeSessionSize(
       overrides?.limit ?? this.settings.defaultSessionSize
     );
@@ -153,9 +221,22 @@ export default class SRCompanionPlugin extends Plugin {
       result.dueSelectedCount,
       result.newSelectedCount
     );
-    new Notice(
-      `Started ${result.selectedCount}-card session (${breakdown}).`
-    );
+    new Notice(`Started ${result.selectedCount}-card session (${breakdown}).`);
+  }
+
+  private ensureReviewHookAttached(): void {
+    const status = checkSRDependency(this.app);
+    if (status.state === "ready") {
+      this.reviewHook?.attach(status.plugin);
+    }
+  }
+
+  private refreshOpenStatisticsViews(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(SR_COMPANION_STATS_VIEW)) {
+      if (leaf.view instanceof SRStatisticsView) {
+        void leaf.view.refresh(false);
+      }
+    }
   }
 
   private removeRibbonIcon(): void {

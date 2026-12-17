@@ -27,12 +27,19 @@ export interface SRTopicPath {
   clone(): SRTopicPath;
 }
 
+/** Minimal duck-typed contract for SR's CardScheduleInfo. */
+export interface SRCardScheduleInfo {
+  interval?: number;
+  ease?: number;
+  dueDateAsUnix?: number;
+}
+
 /** Minimal duck-typed contract for SR's Card / RepetitionItem. */
 export interface SRCard {
   front: string;
   back: string;
   hasSchedule?: boolean;
-  scheduleInfo?: unknown;
+  scheduleInfo?: SRCardScheduleInfo | null;
   question: {
     topicPathList: { list: SRTopicPath[] };
     note: { filePath: string; file?: TFile };
@@ -133,14 +140,25 @@ export interface SRTabViewManager {
 
 export interface SRContentManager {
   reviewQueueLoader: SRReviewQueueLoader;
+  reviewMode?: SRReviewMode;
+  reviewSequencer?: SRReviewSequencer | null;
+  sessionData?: {
+    cardData?: { currentCard?: SRCard | null };
+    deckData?: { currentDeck?: SRDeck | null };
+    currentNote?: { filePath?: string };
+  } | null;
   open(): Promise<void>;
   close(): void;
+  _reviewDeck?(deck: SRDeck): Promise<void>;
+  _showNextCard?(): Promise<void>;
+  _processReview?(response: number): Promise<void>;
 }
 
 export interface SRUIManager {
   contentManager: SRContentManager | null;
   tabViewManager: SRTabViewManager;
   settingsManager: { settings: SRSettings };
+  setContentManager?(contentManager: SRContentManager): void;
   openDeckContainer(mode: SRReviewMode, singleNote?: TFile): Promise<void>;
   openFlashcardModal(reviewQueueLoader: SRReviewQueueLoader): void;
   focusObsidianWindow?(): void;
