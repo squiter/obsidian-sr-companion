@@ -37,4 +37,4 @@ for (const file of ["main.js", "manifest.json", "styles.css"]) {
   fs.copyFileSync(src, path.join(targetDir, file));
 }
 
-console.log(`👴 Deployed ${pluginId} to ${targetDir}`);
+console.log(`Deployed ${pluginId} to ${targetDir}`);

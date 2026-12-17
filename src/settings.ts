@@ -57,17 +57,17 @@ export class SRCompanionSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: "👴🧓 Senhor SR — Spaced Repetition Companion" });
+    containerEl.createEl("h2", { text: "SR Companion" });
     containerEl.createEl("p", {
-      cls: "setting-item-description senhor-sr-subtitle",
-      text: "Respect your elders and your focus: bounded random sessions on top of Obsidian Spaced Repetition.",
+      cls: "setting-item-description sr-companion-subtitle",
+      text: "👴 Bounded random sessions for Spaced Repetition — respecting your memory and your attention span.",
     });
 
     this.renderDependencyBanner(containerEl);
 
     new Setting(containerEl)
       .setName("Default session size (cards)")
-      .setDesc("How many random cards Senhor SR deals per quick session (1–500).")
+      .setDesc("Number of random cards included in a quick review session (1–500).")
       .addText((text) =>
         text
           .setPlaceholder("10")
@@ -82,7 +82,7 @@ export class SRCompanionSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Sampling policy")
-      .setDesc("How Senhor SR chooses cards when building a bounded session.")
+      .setDesc("How cards are selected when building a bounded review session.")
       .addDropdown((dropdown) => {
         for (const [key, label] of Object.entries(SAMPLING_POLICY_LABELS)) {
           dropdown.addOption(key, label);
@@ -130,7 +130,7 @@ export class SRCompanionSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Auto-start card 1 of N")
       .setDesc(
-        "Skip SR's deck picker and jump straight onto the first sampled card. Turn off if you want to inspect the sampled subdecks first."
+        "Skip SR's deck picker and jump straight onto the first sampled card. Turn off to inspect sampled subdecks first."
       )
       .addToggle((toggle) =>
         toggle
@@ -157,7 +157,7 @@ export class SRCompanionSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Show ribbon icon")
-      .setDesc("Add a one-click Senhor SR quick-session button to the left ribbon.")
+      .setDesc("Add a one-click random review button to the left ribbon.")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.showRibbonIcon)
@@ -172,26 +172,26 @@ export class SRCompanionSettingTab extends PluginSettingTab {
   private renderDependencyBanner(containerEl: HTMLElement): void {
     const status = checkSRDependency(this.app);
     const banner = containerEl.createDiv({
-      cls: `senhor-sr-dep-banner senhor-sr-dep-${status.state}`,
+      cls: `sr-companion-dep-banner sr-companion-dep-${status.state}`,
     });
-    const header = banner.createDiv({ cls: "senhor-sr-dep-header" });
-    const desc = banner.createDiv({ cls: "senhor-sr-dep-desc" });
+    const header = banner.createDiv({ cls: "sr-companion-dep-header" });
+    const desc = banner.createDiv({ cls: "sr-companion-dep-desc" });
 
     switch (status.state) {
       case "ready": {
-        header.setText(`👴 Connected to Spaced Repetition v${status.version}`);
+        header.setText(`Connected to Spaced Repetition v${status.version}`);
         desc.setText(
-          "Senhor SR borrows SR's native cards, scheduler, and modal — no patching, no forks, just wise bounded sessions."
+          "Uses Spaced Repetition's native cards, scheduler, and review modal without patching or modifying its files."
         );
         break;
       }
       case "not-installed": {
         header.setText("👴 Spaced Repetition is not installed");
         desc.setText(
-          "Install and enable 'obsidian-spaced-repetition' from Community Plugins so Senhor SR has decks to draw from."
+          "Install and enable 'obsidian-spaced-repetition' from Community Plugins so SR Companion has decks to draw from."
         );
         const btn = banner.createEl("button", {
-          cls: "senhor-sr-dep-btn mod-cta",
+          cls: "sr-companion-dep-btn mod-cta",
           text: "Open in Community Plugins",
         });
         btn.addEventListener("click", () => openSRInCommunityPlugins());
@@ -203,7 +203,7 @@ export class SRCompanionSettingTab extends PluginSettingTab {
           "Enable Spaced Repetition to launch bounded random review sessions."
         );
         const btn = banner.createEl("button", {
-          cls: "senhor-sr-dep-btn mod-cta",
+          cls: "sr-companion-dep-btn mod-cta",
           text: "Enable Spaced Repetition",
         });
         btn.addEventListener("click", () => {
@@ -212,14 +212,14 @@ export class SRCompanionSettingTab extends PluginSettingTab {
         break;
       }
       case "initializing": {
-        header.setText(`👴 Spaced Repetition v${status.version} is still initializing...`);
+        header.setText(`Spaced Repetition v${status.version} is initializing...`);
         desc.setText("Wait a moment for your vault's flashcards to finish syncing.");
         break;
       }
       case "incompatible": {
-        header.setText(`🧓 Spaced Repetition v${status.version} API mismatch`);
+        header.setText(`Spaced Repetition v${status.version} API mismatch`);
         desc.setText(
-          `Expected runtime hook unavailable (${status.reason}). Check for a Senhor SR update.`
+          `Expected runtime hook unavailable (${status.reason}). Check for an SR Companion update.`
         );
         break;
       }

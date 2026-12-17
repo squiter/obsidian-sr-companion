@@ -13,25 +13,25 @@ export function showSRDependencyNotice(
 ): void {
   const fragment = document.createDocumentFragment();
   const wrapper = document.createElement("div");
-  wrapper.className = "senhor-sr-notice";
+  wrapper.className = "sr-companion-notice";
 
   const title = document.createElement("div");
-  title.className = "senhor-sr-notice-title";
+  title.className = "sr-companion-notice-title";
 
   const body = document.createElement("div");
-  body.className = "senhor-sr-notice-body";
+  body.className = "sr-companion-notice-body";
 
   wrapper.appendChild(title);
   wrapper.appendChild(body);
 
   switch (status.state) {
     case "not-installed": {
-      title.textContent = "👴 Senhor SR needs Spaced Repetition!";
+      title.textContent = "👴 SR Companion requires Spaced Repetition";
       body.textContent =
-        "The required companion plugin 'obsidian-spaced-repetition' is not installed in this vault.";
+        "The 'obsidian-spaced-repetition' plugin is not installed in this vault.";
 
       const actionBtn = document.createElement("button");
-      actionBtn.className = "senhor-sr-notice-btn mod-cta";
+      actionBtn.className = "sr-companion-notice-btn mod-cta";
       actionBtn.textContent = "Open in Community Plugins";
       actionBtn.addEventListener("click", () => {
         openSRInCommunityPlugins();
@@ -40,16 +40,16 @@ export function showSRDependencyNotice(
       break;
     }
     case "disabled": {
-      title.textContent = "🧓 Senhor SR: Spaced Repetition is disabled";
+      title.textContent = "🧓 Spaced Repetition is disabled";
       body.textContent = `Spaced Repetition v${status.version} is installed, but currently turned off.`;
 
       const actionBtn = document.createElement("button");
-      actionBtn.className = "senhor-sr-notice-btn mod-cta";
+      actionBtn.className = "sr-companion-notice-btn mod-cta";
       actionBtn.textContent = "Enable Spaced Repetition";
       actionBtn.addEventListener("click", () => {
         void enableSRPlugin(app).then((ok) => {
           if (ok) {
-            new Notice("👴 Spaced Repetition enabled! Senhor SR is ready.");
+            new Notice("Spaced Repetition enabled. SR Companion is ready.");
           } else {
             openSRInCommunityPlugins();
           }
@@ -59,13 +59,13 @@ export function showSRDependencyNotice(
       break;
     }
     case "initializing": {
-      title.textContent = "👴 Hold on, young padawan...";
-      body.textContent = `Spaced Repetition v${status.version} is still syncing your flashcards. Try again in a moment.`;
+      title.textContent = "Spaced Repetition is still syncing";
+      body.textContent = `Spaced Repetition v${status.version} is still initializing your flashcards. Try again in a moment.`;
       break;
     }
     case "incompatible": {
-      title.textContent = "🧓 Senhor SR: Upstream SR API changed";
-      body.textContent = `Detected Spaced Repetition v${status.version}, but an expected runtime hook is unavailable (${status.reason}). Check for a Senhor SR update.`;
+      title.textContent = "SR Companion: Upstream SR API changed";
+      body.textContent = `Detected Spaced Repetition v${status.version}, but an expected runtime hook is unavailable (${status.reason}). Check for an update.`;
       break;
     }
   }

@@ -1,9 +1,9 @@
 {
   "id": "sr-companion",
-  "name": "Senhor SR (SR Companion)",
+  "name": "SR Companion",
   "version": "0.1.0",
   "minAppVersion": "1.5.0",
-  "description": "Requires the Spaced Repetition plugin. Adds bounded random N-card review sessions and Obsidian-native study telemetry.",
+  "description": "Bounded random N-card review sessions and Obsidian-native study telemetry for Obsidian Spaced Repetition.",
   "author": "Brunno dos Santos",
   "authorUrl": "https://github.com/squiter",
   "isDesktopOnly": false

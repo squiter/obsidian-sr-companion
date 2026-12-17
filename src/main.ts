@@ -1,4 +1,4 @@
-import { addIcon, Notice, Plugin } from "obsidian";
+import { Notice, Plugin } from "obsidian";
 import { parseDeckFilterList, SamplingPolicy } from "./session/sampler";
 import {
   DEFAULT_SETTINGS,
@@ -11,24 +11,6 @@ import { checkSRDependency } from "./sr-bridge/dependency-check";
 import { CustomSessionModal } from "./ui/custom-session-modal";
 import { showSRDependencyNotice } from "./ui/dependency-notice";
 
-const SENHOR_SR_ICON_ID = "senhor-sr-mustache";
-
-/**
- * Minimal Lucide-style SVG icon: glasses + distinguished mustache
- * for Senhor SR (👴🧓). Uses currentColor so it matches any Obsidian theme.
- */
-const SENHOR_SR_ICON_SVG = `
-<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="30" cy="40" r="16" />
-  <circle cx="70" cy="40" r="16" />
-  <path d="M46 40 C48 37, 52 37, 54 40" />
-  <path d="M14 38 L8 34" />
-  <path d="M86 38 L92 34" />
-  <path d="M50 64 C44 56, 30 58, 22 68 C29 73, 41 72, 50 66 C59 72, 71 73, 78 68 C70 58, 56 56, 50 64 Z" fill="currentColor" stroke="none" />
-  <path d="M22 22 C36 12, 64 12, 78 22" />
-</svg>
-`;
-
 export default class SRCompanionPlugin extends Plugin {
   settings: SRCompanionSettings = { ...DEFAULT_SETTINGS };
   bridge!: SRBridgeAdapter;
@@ -38,11 +20,9 @@ export default class SRCompanionPlugin extends Plugin {
     await this.loadSettings();
     this.bridge = new SRBridgeAdapter(this.app);
 
-    addIcon(SENHOR_SR_ICON_ID, SENHOR_SR_ICON_SVG);
-
     this.addCommand({
       id: "start-random-session",
-      name: "👴 Start random session (default size)",
+      name: "Start random review session",
       callback: () => {
         void this.launchSession();
       },
@@ -50,7 +30,7 @@ export default class SRCompanionPlugin extends Plugin {
 
     this.addCommand({
       id: "start-custom-session",
-      name: "🧓 Start custom random session...",
+      name: "Start custom review session...",
       callback: () => {
         void this.openCustomSessionPrompt();
       },
@@ -77,8 +57,8 @@ export default class SRCompanionPlugin extends Plugin {
 
     const size = sanitizeSessionSize(this.settings.defaultSessionSize);
     this.ribbonIconEl = this.addRibbonIcon(
-      SENHOR_SR_ICON_ID,
-      `👴 Senhor SR: Start ${size}-card random session`,
+      "shuffle",
+      `Start ${size}-card random review`,
       () => {
         void this.launchSession();
       }
@@ -125,7 +105,7 @@ export default class SRCompanionPlugin extends Plugin {
             ? []
             : parseDeckFilterList(this.settings.excludeDecks),
           sessionTitle: selection.deckFilter
-            ? `👴 #${selection.deckFilter} (${selection.limit})`
+            ? `#${selection.deckFilter} (${selection.limit})`
             : undefined,
         });
       }
@@ -173,9 +153,8 @@ export default class SRCompanionPlugin extends Plugin {
       result.dueSelectedCount,
       result.newSelectedCount
     );
-    const elders = result.selectedCount >= 15 ? "👴🧓" : "👴";
     new Notice(
-      `${elders} Senhor SR dealt ${result.selectedCount} random ${result.selectedCount === 1 ? "card" : "cards"} (${breakdown}).`
+      `Started ${result.selectedCount}-card session (${breakdown}).`
     );
   }
 

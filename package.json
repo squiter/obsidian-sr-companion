@@ -1,7 +1,7 @@
 {
   "name": "obsidian-sr-companion",
   "version": "0.1.0",
-  "description": "Senhor SR (SR Companion) — Bounded random review sessions & Obsidian-native study telemetry for Obsidian Spaced Repetition.",
+  "description": "Bounded random review sessions & Obsidian-native study telemetry for Obsidian Spaced Repetition.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",

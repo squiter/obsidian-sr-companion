@@ -198,7 +198,7 @@ describe("BoundedReviewQueueLoader", () => {
         excludeDecks: [],
         autoStartSession: true,
         respectOpenInNewTab: true,
-        sessionTitle: "👴 Senhor SR (2)",
+        sessionTitle: "Random session (2)",
       },
       {
         selectedCards: [c1, c2],
@@ -217,7 +217,7 @@ describe("BoundedReviewQueueLoader", () => {
     expect(sync).not.toHaveBeenCalled();
     // Forces cross-deck random order (EveryCardRandomDeckAndCard = 4)
     expect(fakeSeq.cardSequencer.iteratorOrder.repItemOrder).toBe(4);
-    expect(sequencer.originalDeckTree.deckName).toBe("👴 Senhor SR (2)");
+    expect(sequencer.originalDeckTree.deckName).toBe("Random session (2)");
     expect(sequencer.originalDeckTree.getDistinctRepItemCount(2, true)).toBe(2);
     // Original source tree untouched
     expect(root.getDistinctRepItemCount(2, true)).toBe(3);

@@ -37,15 +37,15 @@ export class CustomSessionModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.addClass("senhor-sr-custom-modal");
+    contentEl.addClass("sr-companion-custom-modal");
 
-    contentEl.createEl("h2", { text: "👴🧓 Senhor SR — Custom Random Session" });
+    this.setTitle("Custom review session");
     contentEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "Respect your elders and your attention span — pick how many cards to review today. No 500-card guilt trips.",
+      cls: "setting-item-description sr-companion-modal-subtitle",
+      text: "Choose how many random cards to review and optionally focus on a single deck.",
     });
 
-    const presetRow = contentEl.createDiv({ cls: "senhor-sr-preset-row" });
+    const presetRow = contentEl.createDiv({ cls: "sr-companion-presets" });
     let sizeInputEl: HTMLInputElement | null = null;
     const presetButtons: HTMLButtonElement[] = [];
 
@@ -59,7 +59,7 @@ export class CustomSessionModal extends Modal {
     for (const size of PRESET_SIZES) {
       const btn = presetRow.createEl("button", {
         text: `${size} cards`,
-        cls: "senhor-sr-preset-btn",
+        cls: "sr-companion-preset-btn",
         attr: { type: "button" },
       });
       btn.dataset.size = String(size);
@@ -75,7 +75,7 @@ export class CustomSessionModal extends Modal {
 
     new Setting(contentEl)
       .setName("Number of cards")
-      .setDesc("Exact cap for this session (1–500 cards).")
+      .setDesc("Session cap between 1 and 500 cards.")
       .addText((text) => {
         sizeInputEl = text.inputEl;
         text.inputEl.type = "number";
@@ -100,7 +100,7 @@ export class CustomSessionModal extends Modal {
 
     new Setting(contentEl)
       .setName("Deck scope")
-      .setDesc("Sample across all eligible decks or focus on a specific #flashcards subtree.")
+      .setDesc("Review across all eligible decks or limit to a specific deck subtree.")
       .addDropdown((dropdown) => {
         dropdown.addOption("", "All eligible decks");
         for (const deckPath of this.decks) {
@@ -129,7 +129,7 @@ export class CustomSessionModal extends Modal {
         });
       });
 
-    const footer = contentEl.createDiv({ cls: "senhor-sr-modal-footer" });
+    const footer = contentEl.createDiv({ cls: "sr-companion-modal-actions" });
     const cancelBtn = footer.createEl("button", {
       text: "Cancel",
       attr: { type: "button" },
@@ -137,7 +137,7 @@ export class CustomSessionModal extends Modal {
     cancelBtn.addEventListener("click", () => this.close());
 
     const startBtn = footer.createEl("button", {
-      text: "👴 Deal cards",
+      text: "Start session",
       cls: "mod-cta",
       attr: { type: "button" },
     });

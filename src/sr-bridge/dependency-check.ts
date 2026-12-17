@@ -21,7 +21,7 @@ function getPluginManager(app: App): ObsidianPluginManager | null {
 
 /**
  * Validates that a loaded SR plugin instance exposes the runtime hooks
- * Senhor SR relies on to launch bounded sessions cleanly.
+ * SR Companion relies on to launch bounded sessions cleanly.
  */
 export function validateSRRuntimeHooks(
   raw: unknown
@@ -121,7 +121,7 @@ export async function enableSRPlugin(app: App): Promise<boolean> {
     await pm.enablePluginAndSave(SR_PLUGIN_ID);
     return true;
   } catch (err) {
-    console.error("[Senhor SR] Failed to enable obsidian-spaced-repetition:", err);
+    console.error("[SR Companion] Failed to enable obsidian-spaced-repetition:", err);
     return false;
   }
 }

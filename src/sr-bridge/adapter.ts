@@ -71,7 +71,7 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-missing",
         message:
-          "👴 Senhor SR could not find the Spaced Repetition plugin. Install and enable obsidian-spaced-repetition first.",
+          "Spaced Repetition plugin not found. Install and enable obsidian-spaced-repetition first.",
       };
     }
 
@@ -80,7 +80,7 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-not-ready",
         message:
-          "👴 Spaced Repetition is still waking up. Give it a second and try again.",
+          "Spaced Repetition is still initializing. Try again in a moment.",
       };
     }
 
@@ -89,7 +89,7 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-syncing",
         message:
-          "🧓 Spaced Repetition is currently syncing your vault. Try again once sync finishes.",
+          "Spaced Repetition is currently syncing your vault. Try again once sync finishes.",
       };
     }
 
@@ -104,7 +104,7 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-incompatible",
         message:
-          "👴 Senhor SR couldn't hook into this version of Spaced Repetition's UI manager. Please check for a plugin update.",
+          "SR Companion could not connect to this version of Spaced Repetition's UI manager. Please check for a plugin update.",
       };
     }
 
@@ -119,7 +119,7 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-incompatible",
         message:
-          "👴 Spaced Repetition's deck tree shape changed in this version — Senhor SR cannot safely slice it.",
+          "Spaced Repetition's deck tree shape changed in this version — SR Companion cannot safely slice it.",
       };
     }
 
@@ -146,13 +146,13 @@ export class SRBridgeAdapter {
         ok: false,
         reason: "sr-incompatible",
         message:
-          "👴 Senhor SR couldn't access Spaced Repetition's queue loader. Upstream internals may have changed.",
+          "SR Companion could not access Spaced Repetition's queue loader. Upstream internals may have changed.",
       };
     }
 
     const sessionTitle =
       request.sessionTitle ??
-      `👴 Senhor SR (${sample.selectedCards.length})`;
+      `Random session (${sample.selectedCards.length})`;
 
     const boundedLoader = new BoundedReviewQueueLoader(
       sr,
@@ -265,13 +265,13 @@ function buildNoCardsMessage(
   availableNew: number
 ): string {
   if (request.policy === "due-only" && availableNew > 0) {
-    return `🧓 Zero due cards left (${availableNew} new available). Switch to "Due first" or "Mixed" to study new cards, or enjoy your nap!`;
+    return `No due cards left (${availableNew} new available). Switch to "Due first" or "Mixed" to study new cards.`;
   }
   if (request.policy === "new-only" && availableDue > 0) {
-    return `👴 No new cards left (${availableDue} due waiting). Try "Due first" to review them!`;
+    return `No new cards left (${availableDue} due available). Switch to "Due first" to review them.`;
   }
   if (request.includeDecks.length > 0 || request.excludeDecks.length > 0) {
-    return "👴 No due or new cards match your current deck filters. Time for a well-earned cup of coffee!";
+    return "No due or new cards match your current deck filters.";
   }
-  return "👴🧓 All caught up! Zero due or new cards left — your memory is sharper than ever.";
+  return "No due or new cards remaining.";
 }
