@@ -1,6 +1,6 @@
 {
   "name": "obsidian-sr-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Bounded random review sessions & Obsidian-native study telemetry for Obsidian Spaced Repetition.",
   "main": "main.js",
   "scripts": {

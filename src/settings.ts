@@ -1,4 +1,9 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import {
+  App,
+  PluginSettingTab,
+  Setting,
+  type SettingDefinitionItem,
+} from "obsidian";
 import type SRCompanionPlugin from "./main";
 import type { SamplingPolicy } from "./session/sampler";
 import {
@@ -59,6 +64,191 @@ export class SRCompanionSettingTab extends PluginSettingTab {
     private readonly plugin: SRCompanionPlugin
   ) {
     super(app, plugin);
+  }
+
+  /**
+   * Declarative settings (Obsidian 1.13.0+): Obsidian renders the tab,
+   * indexes it for settings search, and persists control changes through
+   * setControlValue below. On older versions this method is never called
+   * and display() renders the same settings imperatively — keep both in
+   * sync when adding or changing a setting.
+   */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const defaultLogPath = `${this.app.vault.configDir}/plugins/${this.plugin.manifest.id}/review-logs`;
+    return [
+      {
+        type: "group",
+        heading: "Review sessions",
+        items: [
+          {
+            name: "Spaced Repetition dependency",
+            desc: "👴 Bounded random sessions for Spaced Repetition — respecting your memory and your attention span.",
+            searchable: false,
+            render: (setting) => {
+              setting.settingEl.empty();
+              this.renderDependencyBanner(setting.settingEl);
+            },
+          },
+          {
+            name: "Default session size (cards)",
+            desc: "Number of random cards included in a quick review session (1–500).",
+            control: {
+              type: "number",
+              key: "defaultSessionSize",
+              placeholder: "10",
+              min: 1,
+              max: 500,
+              step: 1,
+              validate: (value) =>
+                Number.isInteger(value) && value >= 1 && value <= 500
+                  ? undefined
+                  : "Enter a whole number between 1 and 500.",
+            },
+          },
+          {
+            name: "Sampling policy",
+            desc: "How cards are selected when building a bounded review session.",
+            control: {
+              type: "dropdown",
+              key: "samplingPolicy",
+              options: SAMPLING_POLICY_LABELS,
+            },
+          },
+          {
+            name: "Include decks (optional)",
+            desc: "Only sample from these deck paths (one per line or comma-separated, e.g. flashcards/go). Leave empty for all decks.",
+            control: {
+              type: "textarea",
+              key: "includeDecks",
+              placeholder: "flashcards/go\nflashcards/architecture",
+              rows: 3,
+            },
+          },
+          {
+            name: "Exclude decks (optional)",
+            desc: "Never sample from these deck paths (one per line or comma-separated, e.g. flashcards/archive). Exclude overrides include.",
+            control: {
+              type: "textarea",
+              key: "excludeDecks",
+              placeholder: "flashcards/archive",
+              rows: 3,
+            },
+          },
+          {
+            name: "Auto-start card 1 of N",
+            desc: "Skip SR's deck picker and jump straight onto the first sampled card. Turn off to inspect sampled subdecks first.",
+            control: { type: "toggle", key: "autoStartSession" },
+          },
+          {
+            name: "Respect SR's modal / tab preference",
+            desc: "Follow Spaced Repetition's own 'Open in new tab' setting. Turn off to always open in a modal.",
+            control: { type: "toggle", key: "respectOpenInNewTab" },
+          },
+          {
+            name: "Show ribbon icon",
+            desc: "Add a one-click random review button to the left ribbon.",
+            control: { type: "toggle", key: "showRibbonIcon" },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "Statistics & review log",
+        items: [
+          {
+            name: "Record review history",
+            desc: "Log every Spaced Repetition review (native and companion) into conflict-free per-device JSONL files to power the Statistics dashboard.",
+            control: { type: "toggle", key: "enableTelemetry" },
+          },
+          {
+            name: "Per-card idle timer cap (seconds)",
+            desc: "Maximum time credited to a single card so stepping away does not inflate study time (default 120s).",
+            control: {
+              type: "number",
+              key: "idleCapSeconds",
+              placeholder: "120",
+              min: 10,
+              max: 3600,
+              step: 1,
+              validate: (value) =>
+                Number.isInteger(value) && value >= 10 && value <= 3600
+                  ? undefined
+                  : "Enter a whole number between 10 and 3600.",
+            },
+          },
+          {
+            name: "Mastered interval threshold (days)",
+            desc: "Cards with an interval at or above this many days count as mastered in the Statistics dashboard (default 21).",
+            control: {
+              type: "number",
+              key: "masteredIntervalDays",
+              placeholder: "21",
+              min: 1,
+              max: 3650,
+              step: 1,
+              validate: (value) =>
+                Number.isInteger(value) && value >= 1 && value <= 3650
+                  ? undefined
+                  : "Enter a whole number between 1 and 3650.",
+            },
+          },
+          {
+            name: "Custom review log folder (optional)",
+            desc: `Leave empty to store logs privately inside plugin storage (${defaultLogPath}) with zero vault clutter.`,
+            control: {
+              type: "text",
+              key: "customReviewLogFolder",
+              placeholder: "Leave empty for hidden plugin storage",
+            },
+          },
+          {
+            name: "Statistics dashboard",
+            desc: "Open your review activity, retention, streak, and deck mastery dashboard.",
+            render: (setting) => {
+              setting.addButton((btn) =>
+                btn.setButtonText("Open statistics").onClick(() => {
+                  void this.plugin.openStatisticsView();
+                })
+              );
+            },
+          },
+        ],
+      },
+    ];
+  }
+
+  /**
+   * Persists declarative control changes, applying the same sanitizing and
+   * side effects as the imperative display() handlers.
+   */
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    const settings = this.plugin.settings;
+    switch (key) {
+      case "defaultSessionSize":
+        settings.defaultSessionSize = sanitizeSessionSize(value as number);
+        break;
+      case "idleCapSeconds":
+        settings.idleCapSeconds = Math.min(
+          3600,
+          Math.max(10, Math.floor(value as number))
+        );
+        break;
+      case "masteredIntervalDays":
+        settings.masteredIntervalDays = Math.min(
+          3650,
+          Math.max(1, Math.floor(value as number))
+        );
+        break;
+      case "customReviewLogFolder":
+        settings.customReviewLogFolder = (value as string).trim();
+        await this.plugin.saveSettings();
+        this.plugin.rebuildReviewLogStore();
+        return;
+      default:
+        (settings as unknown as Record<string, unknown>)[key] = value;
+        break;
+    }
+    await this.plugin.saveSettings();
   }
 
   display(): void {
